@@ -24,6 +24,7 @@ SOURCES += \
     Histogram.cpp \
     HttpRequestHandler.cpp \
     LinePlot.cpp \
+    LlmClient.cpp \
     LoggingWorker.cpp \
     PlotUtils.cpp \
     ScatterPlot.cpp \
@@ -51,6 +52,7 @@ HEADERS += ToolBase.h \
     Histogram.h \
     HttpRequestHandler.h \
     LinePlot.h \
+    LlmClient.h \
     LoggingWorker.h \
     PlotUtils.h \
     ScatterPlot.h \
