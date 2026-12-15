@@ -4,6 +4,7 @@
 #include "cppCORE_global.h"
 #include <QByteArray>
 #include <QMap>
+#include <QJsonObject>
 #include <QString>
 #include <QUrl>
 #include <optional>
@@ -34,6 +35,8 @@ public:
 
 	//Blocks until the response or deadline. Requires a Qt application and should run off the GUI thread.
 	Response query(const QString& prompt, const QString& system_prompt = {}) const;
+	//Additional Chat Completions parameters. Model and messages are always set by this client.
+	Response query(const QString& prompt, const QString& system_prompt, const QJsonObject& options) const;
 
 private:
 	Config config_;

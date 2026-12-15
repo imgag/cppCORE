@@ -39,10 +39,17 @@ LlmClient::LlmClient(const Config& config)
 
 LlmClient::Response LlmClient::query(const QString& prompt, const QString& system_prompt) const
 {
+	return query(prompt, system_prompt, {});
+}
+
+LlmClient::Response LlmClient::query(const QString& prompt, const QString& system_prompt, const QJsonObject& options) const
+{
 	QJsonArray messages;
 	if (!system_prompt.isEmpty()) messages.append(QJsonObject{{"role", "system"}, {"content", system_prompt}});
 	messages.append(QJsonObject{{"role", "user"}, {"content", prompt}});
-	const QJsonObject payload{{"model", config_.model}, {"messages", messages}};
+	QJsonObject payload = options;
+	payload.insert("model", config_.model);
+	payload.insert("messages", messages);
 
 	QNetworkRequest request(endpoint_);
 	request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
