@@ -1,11 +1,12 @@
 #include "LlmClient.h"
 #include "Exceptions.h"
+#include "HttpRequestHandler.h"
 #include <QEventLoop>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QNetworkAccessManager>
-#include <QNetworkReply>
+#include <QThread>
+#include <QThreadPool>
 #include <QTimer>
 
 namespace
@@ -15,6 +16,43 @@ namespace
 		const qint64 count = value.toInteger(-1);
 		if (count < 0) return std::nullopt;
 		return count;
+	}
+
+	ServerReply postWithTimeout(const QString& url, const QByteArray& data, const HttpHeaders& headers, int timeout_ms)
+	{
+		//Keep the handler's blocking event loop on a private worker so a timeout only stops this request.
+		ServerReply reply;
+		bool timed_out = false;
+		QEventLoop loop;
+		QThreadPool pool;
+		pool.start([&]()
+		{
+			try
+			{
+				HttpRequestHandler handler;
+				QTimer::singleShot(timeout_ms, Qt::PreciseTimer, &handler, [&timed_out]()
+				{
+					timed_out = true;
+					QThread::currentThread()->quit();
+				});
+				reply = handler.post(url, data, headers);
+			}
+			catch (const HttpException& error)
+			{
+				//Only pass the status back. The response and error message may contain the prompt.
+				reply.status_code = error.status_code();
+			}
+			catch (...)
+			{
+				reply.status_code = 0;
+			}
+			QMetaObject::invokeMethod(&loop, &QEventLoop::quit, Qt::QueuedConnection);
+		});
+		loop.exec();
+		pool.waitForDone();
+
+		if (timed_out) THROW(NetworkException, "LLM request timed out");
+		return reply;
 	}
 }
 
@@ -51,46 +89,21 @@ LlmClient::Response LlmClient::query(const QString& prompt, const QString& syste
 	payload.insert("model", config_.model);
 	payload.insert("messages", messages);
 
-	QNetworkRequest request(endpoint_);
-	request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
+	HttpHeaders headers;
 	for (auto it = config_.extra_headers.cbegin(); it != config_.extra_headers.cend(); ++it)
 	{
-		request.setRawHeader(it.key(), it.value());
+		headers.insert(it.key().toLower(), it.value());
 	}
-	request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
-	if (!config_.api_key.isEmpty()) request.setRawHeader("Authorization", "Bearer " + config_.api_key);
+	headers.insert("Content-Type", "application/json");
+	if (!config_.api_key.isEmpty()) headers.insert("authorization", "Bearer " + config_.api_key);
 
-	QNetworkAccessManager manager;
-	QNetworkReply* reply = manager.post(request, QJsonDocument(payload).toJson(QJsonDocument::Compact));
-	QEventLoop loop;
-	QTimer deadline;
-	bool timed_out = false;
-	deadline.setSingleShot(true);
-	QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
-	QObject::connect(&deadline, &QTimer::timeout, &loop, [&]()
-	{
-		timed_out = true;
-		reply->abort();
-		loop.quit();
-	});
-	if (!reply->isFinished())
-	{
-		deadline.start(config_.timeout_ms);
-		loop.exec();
-	}
-	if (timed_out) THROW(NetworkException, "LLM request timed out");
+	const QByteArray data = QJsonDocument(payload).toJson(QJsonDocument::Compact);
+	const ServerReply reply = postWithTimeout(endpoint_.toString(), data, headers, config_.timeout_ms);
+	const int status = reply.status_code;
+	if (status == 0) THROW(NetworkException, "LLM request failed with a network error");
+	if (status < 200 || status >= 300) THROW_HTTP(HttpException, "LLM request failed with HTTP status " + QString::number(status), status, {}, {});
 
-	const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-	if (status != 0 && (status < 200 || status >= 300))
-	{
-		THROW_HTTP(HttpException, "LLM request failed with HTTP status " + QString::number(status), status, {}, {});
-	}
-	if (reply->error() != QNetworkReply::NoError)
-	{
-		THROW(NetworkException, "LLM request failed with network error " + QString::number(reply->error()));
-	}
-
-	const QJsonObject result = QJsonDocument::fromJson(reply->readAll()).object();
+	const QJsonObject result = QJsonDocument::fromJson(reply.body).object();
 	const QJsonArray choices = result.value("choices").toArray();
 	const QJsonObject choice = choices.isEmpty() ? QJsonObject{} : choices.first().toObject();
 	const QJsonObject message = choice.value("message").toObject();
