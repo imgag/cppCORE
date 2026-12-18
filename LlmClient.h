@@ -15,7 +15,7 @@ class CPPCORESHARED_EXPORT LlmClient
 public:
 	struct Config
 	{
-		QUrl base_url; //API base URL ending in /v1, with an optional trailing slash.
+		QUrl base_url; //protocol, host and port, e.g. 'https://api.openai.com:443/'. Append /v1/models, /v1/chat/completions or /v1/responses when calling.
 		QString model;
 		QByteArray api_key;
 		QMap<QByteArray, QByteArray> extra_headers;
@@ -31,7 +31,7 @@ public:
 		std::optional<qint64> total_tokens;
 	};
 
-	explicit LlmClient(const Config& config);
+	LlmClient(const Config& config, QString path = "/v1/chat/completions");
 
 	//Blocks until the response or deadline. Requires a Qt application and should run off the GUI thread.
 	Response query(const QString& prompt, const QString& system_prompt = {}) const;

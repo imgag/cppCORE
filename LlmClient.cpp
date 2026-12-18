@@ -56,23 +56,21 @@ namespace
 	}
 }
 
-LlmClient::LlmClient(const Config& config)
+	LlmClient::LlmClient(const Config& config, QString path)
 	: config_(config)
 	, endpoint_(config.base_url)
 {
 	const QString scheme = endpoint_.scheme();
-	if (!endpoint_.isValid() || (scheme != "https" && scheme != "http") || endpoint_.host().isEmpty()
-		|| !endpoint_.userInfo().isEmpty() || endpoint_.hasQuery() || endpoint_.hasFragment())
+	if (!endpoint_.isValid() || (scheme != "https" && scheme != "http") || endpoint_.host().isEmpty() || !endpoint_.userInfo().isEmpty() || endpoint_.hasQuery() || endpoint_.hasFragment())
 	{
 		THROW(ArgumentException, "Invalid LLM API base URL");
 	}
 	if (config_.model.trimmed().isEmpty()) THROW(ArgumentException, "LLM model is required");
 	if (config_.timeout_ms <= 0) THROW(ArgumentException, "LLM request timeout must be positive");
 
-	QString path = endpoint_.path(QUrl::FullyEncoded);
-	while (path.endsWith('/')) path.chop(1);
-	if (!path.endsWith("/v1")) THROW(ArgumentException, "LLM API base URL must end in /v1");
-	endpoint_.setPath(path + "/chat/completions", QUrl::StrictMode);
+	QString tmp = endpoint_.path(QUrl::FullyEncoded);
+	while (tmp.endsWith('/')) tmp.chop(1);
+	endpoint_.setPath(tmp + path, QUrl::StrictMode);
 }
 
 LlmClient::Response LlmClient::query(const QString& prompt, const QString& system_prompt) const
